@@ -1,0 +1,17 @@
+{
+  "name": "Promoção Biscoitos Marca X",
+  "short_name": "Biscoitos X",
+  "description": "Cadastre seus QR-Codes da promoção Biscoitos Marca X e ganhe prêmios!",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ff4f4f",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
