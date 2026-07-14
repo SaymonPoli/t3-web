@@ -29,7 +29,7 @@ const QRCodeSchema = new mongoose.Schema({
 const QRCode = mongoose.model("QRCode", QRCodeSchema);
 
 // Configure web-push
-const SUBJECT = "mailto:fabio.rocha@gmail.com";
+const SUBJECT = "mailto:saymon.mar.pol@gmail.com";
 webpush.setVapidDetails(SUBJECT, chaves.publicKey, chaves.privateKey);
 
 async function sendNotification(subscription, text) {
