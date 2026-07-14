@@ -3,6 +3,7 @@ const cors = require("cors");
 const mongoose = require("mongoose");
 const webpush = require("web-push");
 const path = require("path");
+const crypto = require("crypto");
 const chaves = require("./chaves.json");
 
 const app = express();
@@ -17,9 +18,46 @@ mongoose.connect(MONGODB_URI)
   .then(() => console.log("Connected to MongoDB"))
   .catch(err => console.error("Could not connect to MongoDB:", err));
 
+// CPF validation helper
+function validateCPF(cpf) {
+  const cleanCPF = cpf.replace(/\D/g, "");
+  if (cleanCPF.length !== 11 || /^(\d)\1{10}$/.test(cleanCPF)) {
+    return false;
+  }
+  let sum = 0;
+  for (let i = 0; i < 9; i++) {
+    sum += parseInt(cleanCPF.charAt(i)) * (10 - i);
+  }
+  let rev = 11 - (sum % 11);
+  if (rev === 10 || rev === 11) rev = 0;
+  if (rev !== parseInt(cleanCPF.charAt(9))) return false;
+
+  sum = 0;
+  for (let i = 0; i < 10; i++) {
+    sum += parseInt(cleanCPF.charAt(i)) * (11 - i);
+  }
+  rev = 11 - (sum % 11);
+  if (rev === 10 || rev === 11) rev = 0;
+  if (rev !== parseInt(cleanCPF.charAt(10))) return false;
+
+  return true;
+}
+
+// Password hashing helper
+function hashPassword(password, salt) {
+  if (!salt) {
+    salt = crypto.randomBytes(16).toString("hex");
+  }
+  const hash = crypto.pbkdf2Sync(password, salt, 1000, 64, "sha512").toString("hex");
+  return { salt, hash };
+}
+
 // Schemas & Models
 const UserSchema = new mongoose.Schema({
   username: { type: String, required: true, unique: true },
+  cpf: { type: String, required: true, unique: true },
+  passwordHash: { type: String, required: true },
+  passwordSalt: { type: String, required: true },
   pushSubscription: { type: Object, default: null }
 });
 const User = mongoose.model("User", UserSchema);
@@ -38,25 +76,77 @@ webpush.setVapidDetails(SUBJECT, chaves.publicKey, chaves.privateKey);
 
 // API Routes
 
-// Login / Find or create user
-app.post("/api/users", async (req, res) => {
+// User Registration
+app.post("/api/auth/register", async (req, res) => {
   try {
-    const { username } = req.body;
-    if (!username) {
-      return res.status(400).json({ error: "Username is required" });
+    const { username, cpf, password } = req.body;
+    if (!username || !cpf || !password) {
+      return res.status(400).json({ error: "Nome de usuário, CPF e senha são obrigatórios." });
     }
-    // Trim and normalize username
+
     const normalizedUsername = username.trim().toLowerCase();
     if (!normalizedUsername) {
-      return res.status(400).json({ error: "Username cannot be empty" });
+      return res.status(400).json({ error: "O nome de usuário não pode ser vazio." });
     }
-    
-    let user = await User.findOne({ username: normalizedUsername });
+
+    const cleanCPF = cpf.replace(/\D/g, "");
+    if (!validateCPF(cleanCPF)) {
+      return res.status(400).json({ error: "CPF inválido." });
+    }
+
+    if (password.length < 6) {
+      return res.status(400).json({ error: "A senha deve ter pelo menos 6 caracteres." });
+    }
+
+    // Check if CPF already exists
+    const existingCpf = await User.findOne({ cpf: cleanCPF });
+    if (existingCpf) {
+      return res.status(400).json({ error: "CPF já cadastrado." });
+    }
+
+    // Check if Username already exists
+    const existingUsername = await User.findOne({ username: normalizedUsername });
+    if (existingUsername) {
+      return res.status(400).json({ error: "Nome de usuário já cadastrado." });
+    }
+
+    // Hash password
+    const { salt, hash } = hashPassword(password);
+
+    const user = new User({
+      username: normalizedUsername,
+      cpf: cleanCPF,
+      passwordHash: hash,
+      passwordSalt: salt
+    });
+
+    await user.save();
+    res.status(201).json({ username: user.username, cpf: user.cpf });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// User Login
+app.post("/api/auth/login", async (req, res) => {
+  try {
+    const { cpf, password } = req.body;
+    if (!cpf || !password) {
+      return res.status(400).json({ error: "CPF e senha são obrigatórios." });
+    }
+
+    const cleanCPF = cpf.replace(/\D/g, "");
+    const user = await User.findOne({ cpf: cleanCPF });
     if (!user) {
-      user = new User({ username: normalizedUsername });
-      await user.save();
+      return res.status(401).json({ error: "CPF ou senha incorretos." });
     }
-    res.json(user);
+
+    const { hash } = hashPassword(password, user.passwordSalt);
+    if (hash !== user.passwordHash) {
+      return res.status(401).json({ error: "CPF ou senha incorretos." });
+    }
+
+    res.json({ username: user.username, cpf: user.cpf });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
